@@ -1,0 +1,150 @@
+@base = https://localhost:58006/api
+@json = application/json
+
+################################################################
+# 0) Hälso-/rök‑test: Swagger och rot (valfritt)
+################################################################
+# Kontroll: Swagger UI
+GET {{base}}/swagger/index.html
+
+################################################################
+# 0) Hälso-/rök‑test: Swagger och rot (valfritt)
+################################################################
+# Kontroll: 404 (förväntat) om du anropar rot utan controller
+GET {{base}}/
+
+################################################################
+# 1) Auth – logga in (Admin & User) och skapa header‑variabler
+################################################################
+
+### Login som alice (Admin)
+# @name loginalice
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{
+  "username": "alice",
+  "password": "Password123!"
+}
+
+### Login som bob (User)
+# @name loginbob
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{
+  "username": "bob",
+  "password": "Password456!"
+}
+
+# Header‑variabler (läggs som egna rader i requests som kräver token)
+@auth_admin = Authorization: Bearer {{loginalice.response.body.$.token}}
+@auth_user  = Authorization: Bearer {{loginbob.response.body.$.token}}
+
+################################################################
+# 2) SQL Injection – säker sökning (EF Core LINQ)
+#    GET /api/products/search?name=' OR '1'='1
+#    Förväntat: 0 resultat; SecurityAuditMiddleware flaggar i logg
+################################################################
+
+### (a) Injektionsförsök: "' OR '1'='1"
+# 
+GET {{base}}/api/products/search?name=' OR '1'='1'
+
+### (b) Normal, säker sökning
+GET {{base}}/api/products/search?name=Laptop
+
+### (c) Kombinerade parametrar (alla LINQ → parametriserad SQL)
+GET {{base}}/api/products/search?name=top&category=Elektronik&maxPrice=16000
+
+################################################################
+# 3) Brute force + Account Lockout (5 fel → 15 min lås)
+#    POST /api/auth/login  { "username": "bob", "password": "fel" }
+#    Kör fem gånger. Serilog: Warning…Warning…Warning…Error (lås)
+################################################################
+
+### Fel #1
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+### Fel #2
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+### Fel #3
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+### Fel #4
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+### Fel #5 → Konto låses (15 min)
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+################################################################
+# 4) JWT & rollbaserad åtkomst
+#    GET /api/users
+#    alice(Admin) → 200 OK
+#    bob(User)    → 403 Forbidden
+################################################################
+
+### Admin hämtar alla användare → 200 OK
+GET {{base}}/api/users
+{{auth_admin}}
+
+### User försöker hämta alla användare → 403
+GET {{base}}/api/users
+{{auth_user}}
+
+################################################################
+# 5) Audit trail – uppdatera produkt (kräver login)
+#    PUT /api/products/1  { name, price, category }
+#    Förväntat: 204 No Content + AuditLog‑rad i SQLite
+################################################################
+
+### Logga in (om du inte redan gjort det) – använd bob (User) eller alice (Admin)
+# @name login_for_update
+
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ 
+  "username": "bob", 
+  "password": "Password456!" 
+}
+
+@auth_update = Authorization: Bearer {{login_for_update.response.body.$.token}}
+
+### Uppdatera produkt #1 (audit loggas: gamla/nya värden + userId + IP)
+PUT {{base}}/api/products/1
+{{auth_update}}
+Content-Type: {{json}}
+
+{
+  "id": 1,
+  "name": "Gaming Laptop",
+  "price": 15999,
+  "category": "Elektronik"
+}
+
+# Verifiera i DB (externt steg):
+#   - Öppna secure-demo.db (SQLite) och visa tabellen AuditLogs
+#   - Kontrollera Action=UPDATE och OldValue/NewValue/UserId/IpAddress
+
+################################################################
+# 6) (Valfritt) Seq – visuell loggning
+#    docker run -e ACCEPT_EULA=Y -p 5341:80 datalust/seq
+#    Avkommentera Seq‑sink i Program.cs och öppna http://localhost:5341
+################################################################

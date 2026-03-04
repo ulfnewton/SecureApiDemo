@@ -1,0 +1,123 @@
+@base = https://localhost:58006
+@json = application/json
+
+################################################################
+# 0) Röktest
+################################################################
+
+### Swagger UI
+GET {{base}}/swagger/index.html
+
+###
+GET {{base}}/
+
+################################################################
+# 1) Login – skapa tokens
+################################################################
+
+### Login alice (Admin)
+# @name loginalice
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{
+  "username": "alice",
+  "password": "Password123!"
+}
+
+### Login bob (User)
+# @name loginbob
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{
+  "username": "bob",
+  "password": "Password456!"
+}
+
+################################################################
+# 2) SQL Injection – säker sökning (EF Core LINQ)
+################################################################
+
+### (a) Injektionsförsök → 0 resultat + ERR i logg
+# @name sqlinjection
+GET {{base}}/api/products/search?name=' OR '1'='1
+
+### (b) Normal sökning → 1 resultat
+GET {{base}}/api/products/search?name=Laptop
+
+### (c) Kombinerade parametrar
+GET {{base}}/api/products/search?name=top&category=Elektronik&maxPrice=16000
+
+################################################################
+# 3) Brute force – kör alla fem, se Warning→Warning→Warning→Error
+################################################################
+
+### Fel 1
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+### Fel 2
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+### Fel 3
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+### Fel 4
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+### Fel 5 – konto låses 15 min
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{ "username": "bob", "password": "fel" }
+
+################################################################
+# 4) JWT rollbaserad åtkomst
+#    Kör loginalice och loginbob ovan först
+################################################################
+
+### Alice (Admin) → 200 OK
+GET {{base}}/api/users
+Authorization: Bearer {{loginalice.response.body.$.token}}
+
+### Bob (User) → 403 Forbidden
+GET {{base}}/api/users
+Authorization: Bearer {{loginbob.response.body.$.token}}
+
+################################################################
+# 5) Audit trail – uppdatera produkt
+################################################################
+
+### Login för update
+# @name loginupdate
+POST {{base}}/api/auth/login
+Content-Type: {{json}}
+
+{
+  "username": "bob",
+  "password": "Password456!"
+}
+
+### PUT produkt 1 → 204 + AuditLog-rad i SQLite
+PUT {{base}}/api/products/1
+Authorization: Bearer {{loginupdate.response.body.$.token}}
+Content-Type: {{json}}
+
+{
+  "id": 1,
+  "name": "Gaming Laptop",
+  "price": 15999,
+  "category": "Elektronik"
+}
