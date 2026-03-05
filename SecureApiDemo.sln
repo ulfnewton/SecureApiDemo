@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.0.31903.59
+# Visual Studio Version 18
+VisualStudioVersion = 18.4.11519.219 insiders
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
 EndProject
@@ -12,6 +12,11 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "console", "console", "{B9771273-07CE-CBBE-F99B-17C1826E8D01}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SecureApiDemo.console", "src\console\SecureApiDemo.console.csproj", "{F9EA18EC-66D1-43C3-9E19-C6444C1854D8}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "docs", "docs", "{64FD05BF-62AF-46BC-ADB7-6DEF85F8B8A6}"
+	ProjectSection(SolutionItems) = preProject
+		docs\workshop.md = docs\workshop.md
+	EndProjectSection
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -56,5 +61,8 @@ Global
 		{9BA2468A-0358-46D6-8887-0B8713660BFA} = {81034408-37C8-1011-444E-4C15C2FADA8E}
 		{B9771273-07CE-CBBE-F99B-17C1826E8D01} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{F9EA18EC-66D1-43C3-9E19-C6444C1854D8} = {B9771273-07CE-CBBE-F99B-17C1826E8D01}
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {8EA70565-DE08-4FDB-8D2E-265C5A4020C4}
 	EndGlobalSection
 EndGlobal
