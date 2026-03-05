@@ -21,9 +21,6 @@ public class UserService(AppDbContext db, ILogger<UserService> logger) : IUserSe
     public async Task<(User? User, string FailReason)> ValidateCredentialsAsync(
         string username, string password, string ipAddress)
     {
-        // ✅ EF Core genererar automatiskt parametriserad SQL – skyddar mot SQL Injection
-        // SQL som körs: SELECT * FROM Users WHERE Username = @p0
-        // ALDRIG: $"SELECT * FROM Users WHERE Username = '{username}'"
         var user = await db.Users
             .FirstOrDefaultAsync(u => u.Username == username);
 
@@ -36,7 +33,6 @@ public class UserService(AppDbContext db, ILogger<UserService> logger) : IUserSe
             return (null, "Ogiltiga inloggningsuppgifter");
         }
 
-        // Kontrollera kontolock
         if (user.LockedUntil.HasValue && user.LockedUntil > DateTime.UtcNow)
         {
             var remaining = (user.LockedUntil.Value - DateTime.UtcNow).Minutes;
@@ -45,10 +41,12 @@ public class UserService(AppDbContext db, ILogger<UserService> logger) : IUserSe
             return (null, $"Kontot är låst. Försök igen om {remaining} minuter.");
         }
 
-        // Verifiera BCrypt-hash
         if (!BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))
         {
-            user.FailedLoginAttempts++;
+            // 🐛 BUGG 1: Räknaren räknar NEDÅT istället för uppåt.
+            //    Effekt: kontot låses aldrig oavsett hur många fel försök som görs.
+            //    Ledtråd: titta på loggarna – "Felaktigt lösenord (0/5)" hela tiden.
+            user.FailedLoginAttempts--;
 
             if (user.FailedLoginAttempts >= MaxFailedAttempts)
             {
@@ -69,7 +67,6 @@ public class UserService(AppDbContext db, ILogger<UserService> logger) : IUserSe
             return (null, "Ogiltiga inloggningsuppgifter");
         }
 
-        // ✅ Lyckad inloggning – återställ räknare
         user.FailedLoginAttempts = 0;
         user.LockedUntil = null;
         await db.SaveChangesAsync();
@@ -85,7 +82,6 @@ public class UserService(AppDbContext db, ILogger<UserService> logger) : IUserSe
 
     public async Task<IEnumerable<UserDto>> GetAllUsersAsync()
     {
-        // ✅ Returnerar DTO – aldrig PasswordHash!
         return await db.Users
             .Select(u => new UserDto(u.Id, u.Username, u.Email, u.Role, u.CreatedAt))
             .ToListAsync();

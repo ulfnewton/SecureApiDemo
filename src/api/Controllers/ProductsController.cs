@@ -9,22 +9,17 @@ namespace SecureApiDemo.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize] // Kräver giltig JWT för ALLA endpoints i denna controller
+[Authorize]
 public class UsersController(
     IUserService userService,
     ILogger<UsersController> logger) : ControllerBase
 {
-    /// <summary>
-    /// Hämta alla användare – returnerar DTO (utan lösenordshash!).
-    /// Kräver Admin-roll.
-    /// </summary>
     [HttpGet]
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<IEnumerable<UserDto>>> GetUsers()
     {
         var callerName = User.Identity?.Name;
         logger.LogInformation("Admin {Admin} hämtar alla användare", callerName);
-
         var users = await userService.GetAllUsersAsync();
         return Ok(users);
     }
@@ -37,22 +32,12 @@ public class ProductsController(
     IUserService userService,
     ILogger<ProductsController> logger) : ControllerBase
 {
-    /// <summary>
-    /// Sök produkter – parametriserad EF Core-query (SQL Injection-säker).
-    ///
-    /// DEMO – OSÄKER VERSION (kommentera in för att visa skillnaden):
-    /// var sql = $"SELECT * FROM Products WHERE Name LIKE '%{request.Name}%'";
-    /// var products = db.Products.FromSqlRaw(sql);
-    ///
-    /// SÄKER VERSION med EF Core LINQ:
-    /// </summary>
     [HttpGet("search")]
     public async Task<ActionResult<IEnumerable<Product>>> Search([FromQuery] ProductSearchRequest request)
     {
         logger.LogInformation("Produktsökning: Name={Name} Category={Cat} MaxPrice={Price}",
             request.Name, request.Category, request.MaxPrice);
 
-        // ✅ EF Core översätter detta till SQL med @p0, @p1, @p2 - aldrig string concat!
         var query = db.Products.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(request.Name))
@@ -61,8 +46,11 @@ public class ProductsController(
         if (!string.IsNullOrWhiteSpace(request.Category))
             query = query.Where(p => p.Category == request.Category);
 
+        // 🐛 BUGG 3: Filtret är omvänt – returnerar produkter som kostar MER än maxPrice.
+        //    Effekt: sökning med maxPrice=500 returnerar Laptop (12999) men inte Mus (349).
+        //    Ledtråd: testa i Swagger, sätt breakpoint på denna rad och inspektera query.
         if (request.MaxPrice.HasValue)
-            query = query.Where(p => p.Price <= request.MaxPrice.Value);
+            query = query.Where(p => p.Price >= request.MaxPrice.Value);
 
         var results = await query.ToListAsync();
 
@@ -70,13 +58,16 @@ public class ProductsController(
         return Ok(results);
     }
 
-    /// <summary>
-    /// Uppdatera produkt med audit trail – loggar gamla och nya värden.
-    /// </summary>
     [HttpPut("{id:int}")]
     [Authorize]
     public async Task<IActionResult> UpdateProduct(int id, [FromBody] Product updated)
     {
+        // 🐛 BUGG 2: JwtSecurityTokenHandler.DefaultInboundClaimTypeMap är inte rensad,
+        //    så "sub"-claimen mappas om till ClaimTypes.NameIdentifier av ASP.NET Core.
+        //    User.FindFirst("sub") returnerar alltid null.
+        //    Effekt: audit trail loggar User:null för alla uppdateringar.
+        //    Ledtråd: sätt breakpoint här, öppna Watch och skriv User.Claims – 
+        //    vilka claimtyper ser du faktiskt?
         var userId = User.FindFirst("sub")?.Value;
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
 
@@ -92,7 +83,6 @@ public class ProductsController(
 
         await db.SaveChangesAsync();
 
-        // ✅ Audit trail – vem ändrade vad, när, varifrån
         await userService.WriteAuditLogAsync(
             "UPDATE", userId, "Product", id.ToString(),
             oldSnapshot, new { product.Name, product.Price, product.Category }, ip);
